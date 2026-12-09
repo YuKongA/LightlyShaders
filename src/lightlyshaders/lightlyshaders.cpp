@@ -30,8 +30,6 @@
 #include <effect/effect.h>
 #include <core/renderviewport.h>
 #include <QMatrix4x4>
-#include <QVersionNumber>
-#include <config-kwin.h>
 #include <KConfigGroup>
 #include <QRegularExpression>
 #include <QBitmap>
@@ -43,15 +41,6 @@ static void ensureResources()
 {
     // Must initialize resources manually because the effect is a static lib.
     Q_INIT_RESOURCE(lightlyshaders);
-}
-
-// KWin 6.8 redirects windows into an EGL swapchain, whose normalized texture
-// coordinates have their origin in the top-left corner. Older versions used a
-// plain GL texture with the origin in the bottom-left corner.
-static bool texcoordsAreTopDown()
-{
-    static const bool topDown = QVersionNumber::fromString(QString::fromLatin1(KWIN_VERSION_STRING)) >= QVersionNumber(6, 8);
-    return topDown;
 }
 
 namespace KWin {
@@ -68,7 +57,7 @@ LightlyShadersEffect::LightlyShadersEffect() : OffscreenEffect()
     m_helper = new LSHelper();
     reconfigure(ReconfigureAll);
 
-    m_shader = std::unique_ptr<GLShader>(ShaderManager::instance()->generateShaderFromFile(ShaderTrait::MapTexture, QStringLiteral(""), QStringLiteral(":/effects/lightlyshaders/shaders/lightlyshaders.frag")));
+    m_shader = ShaderManager::instance()->generateShaderFromFile(ShaderTrait::MapTexture | ShaderTrait::RoundedCorners, QString(), QStringLiteral(":/effects/lightlyshaders/shaders/lightlyshaders.frag"));
 
     if (!m_shader) {
         qCWarning(LIGHTLYSHADERS) << "Failed to load shader";
@@ -298,7 +287,6 @@ LightlyShadersEffect::drawWindow(const RenderTarget &renderTarget, const RenderV
     const int drawOuterOutlineLocation = m_shader->uniformLocation("draw_outer_outline");
     const int squircleRatioLocation = m_shader->uniformLocation("squircle_ratio");
     const int isSquircleLocation = m_shader->uniformLocation("is_squircle");
-    const int topDownTexcoordsLocation = m_shader->uniformLocation("top_down_texcoords");
     ShaderManager *sm = ShaderManager::instance();
     sm->pushShader(m_shader.get());
 
@@ -316,7 +304,6 @@ LightlyShadersEffect::drawWindow(const RenderTarget &renderTarget, const RenderV
     m_shader->setUniform(drawOuterOutlineLocation, m_outerOutline);
     m_shader->setUniform(squircleRatioLocation, m_squircleRatio);
     m_shader->setUniform(isSquircleLocation, (m_cornersType == LSHelper::SquircledCorners));
-    m_shader->setUniform(topDownTexcoordsLocation, texcoordsAreTopDown() ? 1 : 0);
 
     glActiveTexture(GL_TEXTURE0);
 

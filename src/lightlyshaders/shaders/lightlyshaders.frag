@@ -20,18 +20,14 @@ uniform vec4 modulation;
 uniform float saturation;
 
 in vec2 texcoord0;
+in vec2 position0; // Window-local position from KWin's RoundedCorners shader trait.
 out vec4 fragColor;
 
-uniform int top_down_texcoords;
-
-// KWin 6.8 redirects windows into an EGL swapchain texture whose normalized
-// coordinates have their origin in the top-left corner, while the corner math
-// below expects the bottom-left origin used by older versions. The conversion
-// is its own inverse, so it is also used to turn mask coordinates back into
-// texture coordinates.
-vec2 toTexCoordSpace(vec2 coord)
+// The mask uses a bottom-left origin. Flipping Y is its own inverse, so
+// the same conversion maps mask positions back to texture sample positions.
+float convertYOrigin(float y, bool topDownTexcoords)
 {
-    return top_down_texcoords != 0 ? vec2(coord.x, 1.0 - coord.y) : coord;
+    return topDownTexcoords ? 1.0 - y : y;
 }
 
 #include "colormanagement.glsl"
@@ -78,11 +74,11 @@ vec4 shapeWindow(vec4 tex, vec2 p, vec2 center, float clip_radius)
     return vec4(tex.rgb*alpha, min(alpha, tex.a));
 }
 
-vec4 shapeShadowWindow(vec2 start, vec4 tex, vec2 p, vec2 center, float clip_radius)
+vec4 shapeShadowWindow(vec2 start, vec4 tex, vec2 p, vec2 center, float clip_radius, bool topDownTexcoords)
 {
     // `start` is expressed in mask coordinates, the texture is sampled in
     // texture coordinates.
-    vec2 texStart = toTexCoordSpace(start);
+    vec2 texStart = vec2(start.x, convertYOrigin(start.y, topDownTexcoords));
     vec2 ShadowHorCoord = vec2(texcoord0.x, texStart.y);
     vec2 ShadowVerCoord = vec2(texStart.x, texcoord0.y);
 
@@ -152,8 +148,14 @@ vec4 cornerOutline(vec4 outColor, bool inner, vec2 coord0, float radius, vec2 ce
 
 void main()
 {
+    // KWin's window-local Y grows downward. Compare the gradients before
+    // branching, using both screen axes so transformed windows work too.
+    vec2 textureDy = vec2(dFdx(texcoord0.y), dFdy(texcoord0.y));
+    vec2 windowDy = vec2(dFdx(position0.y), dFdy(position0.y));
+    bool topDownTexcoords = dot(textureDy, windowDy) > 0.0;
+
     vec4 tex = texture(sampler, texcoord0);
-    vec2 maskCoord = toTexCoordSpace(texcoord0);
+    vec2 maskCoord = vec2(texcoord0.x, convertYOrigin(texcoord0.y, topDownTexcoords));
     vec2 coord0;
     vec4 outColor;
     float start_x;
@@ -297,7 +299,7 @@ void main()
                 start_x = (shadow_size.x - f_shadow_sample_offset)/expanded_size.x;
                 start_y = (shadow_size.z + frame_size.y + f_shadow_sample_offset)/expanded_size.y;
                 
-                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(f_radius + shadow_size.x, frame_size.y + shadow_size.z - f_radius), f_radius);
+                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(f_radius + shadow_size.x, frame_size.y + shadow_size.z - f_radius), f_radius, topDownTexcoords);
 
                 //Inner outline
                 if(draw_inner_outline) {
@@ -312,7 +314,7 @@ void main()
                 start_x = (shadow_size.x - f_shadow_sample_offset)/expanded_size.x;
                 start_y = (shadow_size.z - f_shadow_sample_offset)/expanded_size.y;
 
-                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(f_radius + shadow_size.x, shadow_size.z + f_radius), f_radius);
+                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(f_radius + shadow_size.x, shadow_size.z + f_radius), f_radius, topDownTexcoords);
 
                 //Inner outline
                 if(draw_inner_outline) {
@@ -358,7 +360,7 @@ void main()
                 start_x = (shadow_size.x + frame_size.x + f_shadow_sample_offset)/expanded_size.x;
                 start_y = (shadow_size.z + frame_size.y + f_shadow_sample_offset)/expanded_size.y;
 
-                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(shadow_size.x + frame_size.x - f_radius, frame_size.y + shadow_size.z - f_radius), f_radius);
+                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(shadow_size.x + frame_size.x - f_radius, frame_size.y + shadow_size.z - f_radius), f_radius, topDownTexcoords);
 
                 //Inner outline
                 if(draw_inner_outline) {
@@ -373,7 +375,7 @@ void main()
                 start_x = (shadow_size.x + frame_size.x + f_shadow_sample_offset)/expanded_size.x;
                 start_y = (shadow_size.z - f_shadow_sample_offset)/expanded_size.y;
 
-                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(shadow_size.x + frame_size.x - f_radius, shadow_size.z + f_radius), f_radius);
+                outColor = shapeShadowWindow(vec2(start_x, start_y), tex, coord0, vec2(shadow_size.x + frame_size.x - f_radius, shadow_size.z + f_radius), f_radius, topDownTexcoords);
 
                 //Inner outline
                 if(draw_inner_outline) {
@@ -421,12 +423,12 @@ void main()
                 //Top shadow padding
                 if(coord0.y >= frame_size.y + shadow_size.z && coord0.y < frame_size.y + shadow_size.z + f_shadow_sample_offset) {
                     start_y = (shadow_size.z + frame_size.y + f_shadow_sample_offset)/expanded_size.y;
-                    vec4 texShadowEdge = texture(sampler, vec2(texcoord0.x, toTexCoordSpace(vec2(0.0, start_y)).y));
+                    vec4 texShadowEdge = texture(sampler, vec2(texcoord0.x, convertYOrigin(start_y, topDownTexcoords)));
                     outColor = texShadowEdge;
                 //Bottom shadow padding
                 } else if(coord0.y <= shadow_size.z && coord0.y > shadow_size.z - f_shadow_sample_offset) {
                     start_y = (shadow_size.z - f_shadow_sample_offset)/expanded_size.y;
-                    vec4 texShadowEdge = texture(sampler, vec2(texcoord0.x, toTexCoordSpace(vec2(0.0, start_y)).y));
+                    vec4 texShadowEdge = texture(sampler, vec2(texcoord0.x, convertYOrigin(start_y, topDownTexcoords)));
                     outColor = texShadowEdge;
                 }
 

@@ -2,7 +2,7 @@ English | [中文](README_zh.md)
 
 # LightlyShaders v3.0
 
-LightlyShaders rounds window corners and adds configurable outlines and shadow handling. It works correctly with the stock Plasma effects and supports KDE Plasma/KWin 6.7 and newer. Tested on Arch Linux with Plasma/KWin 6.8.2.
+LightlyShaders rounds window corners and adds configurable outlines and shadow handling. It works correctly with the stock Plasma effects and supports KDE Plasma/KWin 6.7 and newer. Tested on Arch Linux with Plasma/KWin 6.8.2、6.8.4.
 
 ![screenshot](screenshot.webp)
 
